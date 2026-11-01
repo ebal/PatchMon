@@ -1,0 +1,200 @@
+# PatchMon
+
+A Docker Compose setup for self-hosting [PatchMon](https://github.com/PatchMon/PatchMon),
+a web dashboard for tracking package updates and patch status across your Linux
+hosts. It runs the official pre-built images (server, PostgreSQL, Redis, and
+the [Apache Guacamole](https://guacamole.apache.org/) `guacd` daemon for
+in-browser RDP). Every setting comes from a `.env` file, and the database and
+Redis sit on an internal network that nothing outside the stack can reach.
+
+This setup is based on the
+[upstream compose file](https://github.com/PatchMon/PatchMon/blob/main/docker/docker-compose.yml),
+with these changes:
+
+- Image tags are pinned through variables (no `:latest`).
+- The host bind address and host port are separate from the port the server
+  listens on inside its container.
+- There are two networks: `backend` (internal only, for the database and
+  Redis) and `frontend` (publishes the web UI).
+- Only the server gets the full `.env`. The database and Redis get only the
+  variables they need, so secrets like `JWT_SECRET` stay out of them.
+- Every service has a healthcheck, and `guacd` runs hardened (read-only root
+  filesystem, all capabilities dropped, `no-new-privileges`, memory and CPU
+  limits).
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `docker-compose.yml` | Service definitions. Has no secrets. |
+| `.env.example` | Template with every variable and a comment on each. Safe to commit. |
+| `.env` | Your live config, with secrets. Keep it at `chmod 600` and never commit it. |
+
+## Installation
+
+### Requirements
+
+- Docker Engine with the Compose v2 plugin (`docker compose`)
+- `openssl` to generate secrets
+- A free host port (default `3000`)
+
+### Steps
+
+1. Create your `.env` from the template and lock down its permissions:
+
+   ```bash
+   cp .env.example .env
+   chmod 600 .env
+   ```
+
+2. Generate secrets. Use hex: the passwords go into `DATABASE_URL`, so they
+   must be URL-safe.
+
+   ```bash
+   for k in JWT_SECRET SESSION_SECRET AI_ENCRYPTION_KEY; do
+     sed -i "s/^$k=CHANGE_ME$/$k=$(openssl rand -hex 64)/" .env
+   done
+   for k in POSTGRES_PASSWORD REDIS_PASSWORD; do
+     sed -i "s/^$k=CHANGE_ME$/$k=$(openssl rand -hex 32)/" .env
+   done
+   ```
+
+3. Set `CORS_ORIGIN` to every URL you will type in a browser to reach
+   PatchMon (see [Access URLs](#access-urls-and-cors_origin)).
+
+4. Check the config and start the stack:
+
+   ```bash
+   docker compose config -q && docker compose up -d
+   ```
+
+5. Wait until every service reports `healthy`:
+
+   ```bash
+   docker compose ps
+   ```
+
+   ```text
+   NAME                 SERVICE    STATUS
+   patchmon-database-1  database   Up 2 minutes (healthy)
+   patchmon-guacd-1     guacd      Up 1 minute (healthy)
+   patchmon-redis-1     redis      Up 2 minutes (healthy)
+   patchmon-server-1    server     Up 1 minute (healthy)
+   ```
+
+6. Open the UI at one of your `CORS_ORIGIN` URLs, for example
+   `http://<host-ip>:3000/`, and create the first admin account.
+
+## Configuration
+
+All settings live in `.env`. `.env.example` explains each one. These are the
+ones you are most likely to change:
+
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `HOST_BIND_ADDRESS` | `0.0.0.0` | Use `127.0.0.1` when a local reverse proxy fronts PatchMon. |
+| `HOST_PORT` | `3000` | Port on the host. Change it if 3000 is taken. |
+| `PORT` | `3000` | Port inside the container. Leave it alone. |
+| `CORS_ORIGIN` | `http://localhost:3000` | Comma-separated list of allowed browser URLs, with no spaces. |
+| `TRUST_PROXY` | `false` | Set to `true` behind Traefik, Caddy or nginx. |
+| `TZ` | `UTC` | Timezone for scheduled jobs and logs. |
+| `PATCHMON_SERVER_TAG` | `2.1.6` | Read the [release notes](https://github.com/PatchMon/PatchMon/releases) before you bump it. |
+
+For the full list, see the
+[PatchMon environment variable reference](https://patchmon.net/docs/patchmon-operator-guide#patchmon-environment-variables-reference).
+
+### Access URLs and `CORS_ORIGIN`
+
+PatchMon rejects any request whose URL is not listed in `CORS_ORIGIN`. List
+the scheme, host and port exactly as you type them in the browser:
+
+```dotenv
+CORS_ORIGIN=http://localhost:3000,http://<host-ip>:3000,http://<hostname>:3000
+```
+
+After you edit `.env`, recreate the containers. A plain `restart` does not
+reload `env_file`.
+
+```bash
+docker compose up -d
+```
+
+## Usage
+
+### View logs
+
+```bash
+docker compose logs -f server
+```
+
+### Stop and start
+
+```bash
+docker compose down     # stops and removes the containers, keeps the volumes
+docker compose up -d
+```
+
+### Upgrade
+
+1. Read the [release notes](https://github.com/PatchMon/PatchMon/releases).
+2. [Back up the database](#back-up-the-database).
+3. Bump `PATCHMON_SERVER_TAG` (and other tags if needed) in `.env` and
+   `.env.example`.
+4. Pull the new images and recreate the containers:
+
+   ```bash
+   docker compose pull && docker compose up -d
+   ```
+
+### Back up the database
+
+All PatchMon data lives in the `postgres_data` volume. To dump it:
+
+```bash
+docker compose exec -T database sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  | gzip > "patchmon-$(date +%F).sql.gz"
+```
+
+To restore a dump into an empty database:
+
+```bash
+gunzip -c patchmon-YYYY-MM-DD.sql.gz \
+  | docker compose exec -T database sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+> **Note:** No backup is scheduled yet. Run the dump from cron or your backup
+> tool if you want regular coverage.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| `{"code":"host_mismatch","error":"Host not allowed..."}` | The URL in your browser is not in `CORS_ORIGIN`. | Add the exact URL to `CORS_ORIGIN`, then run `docker compose up -d`. |
+| `guacd` keeps restarting after the server restarts | `guacd` shares the server's network namespace. When the server's namespace goes away, `guacd` exits on purpose so its restart policy joins the new one. | Nothing to fix. It recovers on its own once the server is healthy. |
+| The server never becomes `healthy` | It can't reach the database or Redis, or a migration failed. | Check `docker compose logs server` and the database and Redis health status. |
+
+## Security notes
+
+- The web UI is plain HTTP. With `HOST_BIND_ADDRESS=0.0.0.0` it is open to
+  your whole LAN, and Docker-published ports bypass host firewalls such as
+  ufw. For anything beyond a trusted LAN, put it behind a TLS reverse proxy,
+  bind it to `127.0.0.1`, and set `TRUST_PROXY=true` and an `https://`
+  `CORS_ORIGIN`.
+- `guacd` shares the server's network namespace (PatchMon requires this), so
+  it can also reach the `backend` network. The hardening settings in
+  `docker-compose.yml` limit that risk.
+- Never commit `.env`.
+
+## Support
+
+- PatchMon documentation: <https://patchmon.net/docs>
+- PatchMon issues: <https://github.com/PatchMon/PatchMon/issues>
+
+## License
+
+This repository is licensed under the [BSD 3-Clause License](LICENSE).
+
+PatchMon, PostgreSQL, Redis and Guacamole are not part of this repository.
+The compose file pulls their official images, and each one is covered by its
+own upstream license. See the [PatchMon repository](https://github.com/PatchMon/PatchMon)
+for PatchMon's license.

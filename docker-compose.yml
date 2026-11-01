@@ -1,0 +1,137 @@
+# =============================================================================
+# PatchMon - Docker Compose
+# Based on upstream: https://github.com/PatchMon/PatchMon/blob/main/docker/docker-compose.yml
+# Every port, credential, URL and image tag comes from .env (see .env.example).
+#
+# Differences from upstream:
+#   - Image tags pinned via variables (no :latest).
+#   - Host side of the port mapping is HOST_BIND_ADDRESS:HOST_PORT, decoupled
+#     from the container's listen PORT.
+#   - Two networks: "backend" is internal-only (no host/outside access) and
+#     carries database + redis; "frontend" lets the server publish its port.
+#   - Only the server receives the full .env; database and redis receive only
+#     the variables they need (secrets like JWT_SECRET stay out of them).
+#   - Explicit healthcheck on the server.
+# =============================================================================
+
+name: ${COMPOSE_PROJECT_NAME}
+
+x-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "${LOG_MAX_SIZE}"
+    max-file: "${LOG_MAX_FILE}"
+
+services:
+
+  server:
+    image: ghcr.io/patchmon/patchmon-server:${PATCHMON_SERVER_TAG}
+    restart: unless-stopped
+    # Stable identity for the agent presence registry (see upstream comment).
+    hostname: ${PATCHMON_HOSTNAME}
+    env_file: .env
+    environment:
+      # guacd runs in this container's network namespace (see guacd service).
+      GUACD_ADDRESS: "127.0.0.1:4822"
+    ports:
+      - "${HOST_BIND_ADDRESS}:${HOST_PORT}:${PORT}"
+    networks:
+      - frontend
+      - backend
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:$${PORT}/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    logging: *default-logging
+
+  database:
+    image: postgres:${POSTGRES_IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - backend
+    healthcheck:
+      # $$ = evaluated inside the container, so values are not baked into config.
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    logging: *default-logging
+
+  redis:
+    image: redis:${REDIS_IMAGE_TAG}
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    # Password read from env at runtime instead of being written into the command line.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    logging: *default-logging
+
+  guacd:
+    image: guacamole/guacd:${GUACD_IMAGE_TAG}
+    restart: unless-stopped
+    # Shares the server's network namespace (required by PatchMon for in-browser RDP).
+    network_mode: "service:server"
+    depends_on:
+      server:
+        condition: service_healthy
+    # Exits when the server's namespace goes away, so the restart policy re-joins the new one.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /opt/guacamole/entrypoint.sh -b 127.0.0.1 & pid=$$!
+        trap 'kill $$pid; wait $$pid; exit 0' TERM INT
+        while kill -0 $$pid 2>/dev/null && ls /sys/class/net | grep -q '^eth'; do sleep 5 & wait $$!; done
+        kill $$pid 2>/dev/null; exit 1
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+      - /home/guacd:size=16m,uid=1000,gid=1000
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: ${GUACD_MEM_LIMIT}
+    cpus: ${GUACD_CPUS}
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 4822 && ls /sys/class/net | grep -q '^eth' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *default-logging
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+    internal: true

@@ -29,6 +29,15 @@ with these changes:
 | `docker-compose.yml` | Service definitions. Has no secrets. |
 | `.env.example` | Template with every variable and a comment on each. Safe to commit. |
 | `.env` | Your live config, with secrets. Keep it at `chmod 600` and never commit it. |
+| `scap/` | OpenSCAP content for Arch Linux hosts, mounted into the server. See [scap/README.md](scap/README.md). |
+
+### OpenSCAP on Arch Linux
+
+Upstream PatchMon has no OpenSCAP content for Arch, so compliance scans on Arch
+hosts report "Some compliance tools failed to install". This setup adds CIS-style
+Level 1/Level 2 content for Arch (`scap/ssg-arch-ds.xml`) and serves it to agents.
+[scap/README.md](scap/README.md) covers host setup, the arch-audit integration,
+and how to change the rules.
 
 ## Installation
 
@@ -193,6 +202,12 @@ gunzip -c patchmon-YYYY-MM-DD.sql.gz \
 ## License
 
 This repository is licensed under the [BSD 3-Clause License](LICENSE).
+
+The rules in `scap/` are adapted from the
+[ComplianceAsCode](https://github.com/ComplianceAsCode/content) project, which is
+also BSD-3-Clause. Its copyright notice is kept in [scap/NOTICE](scap/NOTICE).
+They are not a CIS Benchmark and are not endorsed by the Center for Internet
+Security.
 
 PatchMon, PostgreSQL, Redis and Guacamole are not part of this repository.
 The compose file pulls their official images, and each one is covered by its

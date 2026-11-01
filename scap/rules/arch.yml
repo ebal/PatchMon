@@ -1,0 +1,1170 @@
+# OpenSCAP rules for Arch Linux, adapted from the ComplianceAsCode (SSG)
+# CIS Level 1/Level 2 Server profiles for Debian 13 and Ubuntu 24.04.
+# Not a CIS Benchmark and not endorsed by CIS; see ../NOTICE for the
+# ComplianceAsCode license and attribution.
+#
+# Each rule:
+#   id        rule id (SSG name when the rule is a direct adaptation)
+#   level     1 = in Level 1 and Level 2 profiles, 2 = Level 2 only
+#   severity  low | medium | high
+#   platform  optional applicability (key under `platforms`); not applicable otherwise
+#   check     one of the check types implemented in build.py:
+#             file_regex, file_number, file_perms, file_exists, file_absent, sysctl,
+#             mount_option, partition, modprobe_disabled, service_active,
+#             service_inactive, package_installed, package_absent, all, any
+#
+# Regexes are PCRE (OVAL pattern match), applied per line (multiline).
+# Use single-quoted YAML strings so backslashes stay literal.
+
+benchmark:
+  id: ARCH
+  title: Guide to the Secure Configuration of Arch Linux (PatchMon)
+  description: >-
+    CIS-style security checks for Arch Linux, adapted from the SCAP Security Guide
+    CIS Server profiles for Debian and Ubuntu. Arch has no upstream SCAP content;
+    this benchmark only uses distro-agnostic OVAL probes plus pacman's local
+    database, and adds arch-audit results for known vulnerabilities. Not a CIS
+    Benchmark and not affiliated with or endorsed by the Center for Internet
+    Security; rule content is adapted from ComplianceAsCode (BSD-3-Clause).
+  version: 0.1.0
+  platform: arch
+
+platforms:
+  arch:
+    title: Arch Linux
+    check: {type: file_regex, path: /etc/os-release, pattern: '^ID=("?)arch\1\s*$'}
+  package_openssh:
+    title: Package openssh is installed
+    check: {type: package_installed, packages: [openssh]}
+  package_sudo:
+    title: Package sudo is installed
+    check: {type: package_installed, packages: [sudo]}
+  package_cronie:
+    title: Package cronie is installed
+    check: {type: package_installed, packages: [cronie]}
+  package_grub:
+    title: Package grub is installed
+    check: {type: package_installed, packages: [grub]}
+
+profiles:
+  level1_server:
+    level: 1
+    title: CIS-style Arch Linux Level 1 - Server (adapted)
+    description: >-
+      Level 1 server hardening adapted to Arch Linux from the ComplianceAsCode
+      CIS Debian/Ubuntu Level 1 Server profiles: practical settings with little impact on function.
+  level2_server:
+    level: 2
+    title: CIS-style Arch Linux Level 2 - Server (adapted)
+    description: >-
+      Level 2 server hardening adapted to Arch Linux: everything in Level 1 plus
+      defense-in-depth settings (separate partitions, auditd, stricter network
+      and SSH settings) that can affect function.
+
+groups:
+
+# =============================================================================
+- id: filesystem
+  title: Filesystem Configuration
+  rules:
+  - id: kernel_module_cramfs_disabled
+    level: 1
+    severity: low
+    title: Disable Mounting of cramfs
+    description: The cramfs filesystem type is a compressed read-only Linux filesystem that is rarely needed.
+    rationale: Removing support for unneeded filesystem types reduces the local attack surface.
+    fixtext: "Add 'install cramfs /bin/false' and 'blacklist cramfs' to a file in /etc/modprobe.d/."
+    check: {type: modprobe_disabled, module: cramfs}
+  - id: kernel_module_freevxfs_disabled
+    level: 1
+    severity: low
+    title: Disable Mounting of freevxfs
+    fixtext: "Add 'install freevxfs /bin/false' and 'blacklist freevxfs' to a file in /etc/modprobe.d/."
+    check: {type: modprobe_disabled, module: freevxfs}
+  - id: kernel_module_hfs_disabled
+    level: 1
+    severity: low
+    title: Disable Mounting of hfs
+    fixtext: "Add 'install hfs /bin/false' and 'blacklist hfs' to a file in /etc/modprobe.d/."
+    check: {type: modprobe_disabled, module: hfs}
+  - id: kernel_module_hfsplus_disabled
+    level: 1
+    severity: low
+    title: Disable Mounting of hfsplus
+    fixtext: "Add 'install hfsplus /bin/false' and 'blacklist hfsplus' to a file in /etc/modprobe.d/."
+    check: {type: modprobe_disabled, module: hfsplus}
+  - id: kernel_module_jffs2_disabled
+    level: 1
+    severity: low
+    title: Disable Mounting of jffs2
+    fixtext: "Add 'install jffs2 /bin/false' and 'blacklist jffs2' to a file in /etc/modprobe.d/."
+    check: {type: modprobe_disabled, module: jffs2}
+  - id: kernel_module_usb-storage_disabled
+    level: 1
+    severity: medium
+    title: Disable Modprobe Loading of USB Storage Driver
+    rationale: USB storage is a common path for data exfiltration and malware on servers.
+    fixtext: "Add 'install usb-storage /bin/false' and 'blacklist usb-storage' to a file in /etc/modprobe.d/."
+    check: {type: modprobe_disabled, module: usb-storage}
+  - id: kernel_module_udf_disabled
+    level: 2
+    severity: low
+    title: Disable Mounting of udf
+    fixtext: "Add 'install udf /bin/false' and 'blacklist udf' to a file in /etc/modprobe.d/."
+    check: {type: modprobe_disabled, module: udf}
+
+  - id: partition_for_tmp
+    level: 1
+    severity: low
+    title: Ensure /tmp Is a Separate Mount
+    description: On Arch, systemd's tmp.mount mounts /tmp as tmpfs by default.
+    fixtext: Enable tmp.mount (systemctl enable --now tmp.mount) or add a /tmp entry to /etc/fstab.
+    check: {type: partition, mount: /tmp}
+  - id: mount_option_tmp_nodev
+    level: 1
+    severity: medium
+    title: Add nodev Option to /tmp
+    fixtext: Add nodev to the /tmp mount options (fstab or a tmp.mount drop-in) and remount.
+    check: {type: mount_option, mount: /tmp, option: nodev, required: true}
+  - id: mount_option_tmp_nosuid
+    level: 1
+    severity: medium
+    title: Add nosuid Option to /tmp
+    fixtext: Add nosuid to the /tmp mount options and remount.
+    check: {type: mount_option, mount: /tmp, option: nosuid, required: true}
+  - id: mount_option_tmp_noexec
+    level: 1
+    severity: medium
+    title: Add noexec Option to /tmp
+    description: Arch's default tmp.mount does not set noexec. Some build tools (makepkg in /tmp) need exec.
+    fixtext: "Create /etc/systemd/system/tmp.mount.d/override.conf with [Mount] Options=mode=1777,strictatime,nosuid,nodev,noexec,size=50%,nr_inodes=1m and remount."
+    check: {type: mount_option, mount: /tmp, option: noexec, required: true}
+  - id: partition_for_dev_shm
+    level: 1
+    severity: low
+    title: Ensure /dev/shm Is a Separate Mount
+    check: {type: partition, mount: /dev/shm}
+  - id: mount_option_dev_shm_nodev
+    level: 1
+    severity: medium
+    title: Add nodev Option to /dev/shm
+    fixtext: "Add a /dev/shm line to /etc/fstab: tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0"
+    check: {type: mount_option, mount: /dev/shm, option: nodev, required: true}
+  - id: mount_option_dev_shm_nosuid
+    level: 1
+    severity: medium
+    title: Add nosuid Option to /dev/shm
+    fixtext: "Add a /dev/shm line to /etc/fstab: tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0"
+    check: {type: mount_option, mount: /dev/shm, option: nosuid, required: true}
+  - id: mount_option_dev_shm_noexec
+    level: 1
+    severity: medium
+    title: Add noexec Option to /dev/shm
+    fixtext: "Add a /dev/shm line to /etc/fstab: tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0"
+    check: {type: mount_option, mount: /dev/shm, option: noexec, required: true}
+  - id: mount_option_home_nodev
+    level: 1
+    severity: low
+    title: Add nodev Option to /home (if a separate mount)
+    check: {type: mount_option, mount: /home, option: nodev}
+  - id: mount_option_home_nosuid
+    level: 1
+    severity: low
+    title: Add nosuid Option to /home (if a separate mount)
+    check: {type: mount_option, mount: /home, option: nosuid}
+  - id: mount_option_var_tmp_nodev
+    level: 1
+    severity: low
+    title: Add nodev Option to /var/tmp (if a separate mount)
+    check: {type: mount_option, mount: /var/tmp, option: nodev}
+  - id: mount_option_var_tmp_nosuid
+    level: 1
+    severity: low
+    title: Add nosuid Option to /var/tmp (if a separate mount)
+    check: {type: mount_option, mount: /var/tmp, option: nosuid}
+  - id: mount_option_var_tmp_noexec
+    level: 1
+    severity: low
+    title: Add noexec Option to /var/tmp (if a separate mount)
+    check: {type: mount_option, mount: /var/tmp, option: noexec}
+  - id: mount_option_var_log_nodev
+    level: 1
+    severity: low
+    title: Add nodev Option to /var/log (if a separate mount)
+    check: {type: mount_option, mount: /var/log, option: nodev}
+  - id: mount_option_var_log_nosuid
+    level: 1
+    severity: low
+    title: Add nosuid Option to /var/log (if a separate mount)
+    check: {type: mount_option, mount: /var/log, option: nosuid}
+  - id: mount_option_var_log_noexec
+    level: 1
+    severity: low
+    title: Add noexec Option to /var/log (if a separate mount)
+    check: {type: mount_option, mount: /var/log, option: noexec}
+  - id: partition_for_home
+    level: 2
+    severity: low
+    title: Ensure /home Is a Separate Mount
+    check: {type: partition, mount: /home}
+  - id: partition_for_var
+    level: 2
+    severity: low
+    title: Ensure /var Is a Separate Mount
+    check: {type: partition, mount: /var}
+  - id: partition_for_var_tmp
+    level: 2
+    severity: low
+    title: Ensure /var/tmp Is a Separate Mount
+    check: {type: partition, mount: /var/tmp}
+  - id: partition_for_var_log
+    level: 2
+    severity: low
+    title: Ensure /var/log Is a Separate Mount
+    check: {type: partition, mount: /var/log}
+
+# =============================================================================
+- id: software
+  title: Software, Boot and Process Hardening
+  rules:
+  - id: pacman_signature_checking
+    ssg: ensure_gpgcheck_globally_activated
+    level: 1
+    severity: high
+    title: Ensure pacman Verifies Package Signatures
+    description: SigLevel in /etc/pacman.conf must require signatures and must not use Never, Optional or TrustAll.
+    rationale: Signature checks stop tampered or spoofed packages from being installed.
+    fixtext: "Set 'SigLevel = Required DatabaseOptional' in /etc/pacman.conf (the Arch default)."
+    check:
+      type: all
+      checks:
+      - {type: file_regex, path: /etc/pacman.conf, pattern: '^\s*SigLevel\s*=.*\bRequired\b'}
+      - {type: file_regex, path: /etc/pacman.conf, pattern: '^\s*SigLevel\s*=.*(^|\s|=)(Package)?(Never|Optional|TrustAll)\b', expect: absent}
+  - id: pacman_mirrors_use_https
+    level: 2
+    severity: low
+    title: Use HTTPS pacman Mirrors
+    description: Plain-HTTP mirrors leak which packages you install and allow downgrade/withholding attacks.
+    fixtext: Use only https:// Server lines in /etc/pacman.d/mirrorlist (for example with reflector --protocol https).
+    check: {type: file_regex, path: /etc/pacman.d/mirrorlist, pattern: '^\s*Server\s*=\s*http://', expect: absent}
+
+  - id: grub2_password
+    level: 1
+    severity: high
+    platform: package_grub
+    title: Set Boot Loader Password for GRUB
+    fixtext: Create a password hash with grub-mkpasswd-pbkdf2, add 'set superusers' and 'password_pbkdf2' to /etc/grub.d/40_custom, then run grub-mkconfig -o /boot/grub/grub.cfg.
+    check: {type: file_regex, path: /boot/grub/grub.cfg, pattern: '^\s*password_pbkdf2\s+\S+\s+grub\.pbkdf2\.'}
+  - id: file_permissions_grub2_cfg
+    level: 1
+    severity: medium
+    platform: package_grub
+    title: Verify /boot/grub/grub.cfg Permissions
+    fixtext: chown root:root /boot/grub/grub.cfg && chmod 600 /boot/grub/grub.cfg
+    check: {type: file_perms, path: /boot/grub/grub.cfg, owner: 0, max_mode: '0600'}
+
+  - id: mac_enabled
+    ssg: grub2_enable_apparmor
+    level: 1
+    severity: medium
+    title: Ensure a Mandatory Access Control System Is Enabled
+    description: AppArmor or SELinux must be among the active Linux security modules (/sys/kernel/security/lsm).
+    fixtext: "Install apparmor, add 'lsm=landlock,lockdown,yama,integrity,apparmor,bpf' to the kernel command line, enable apparmor.service and reboot."
+    check: {type: file_regex, path: /sys/kernel/security/lsm, pattern: '(^|,)(apparmor|selinux)(,|$)'}
+  - id: package_apparmor_installed
+    level: 1
+    severity: medium
+    title: Install AppArmor
+    fixtext: pacman -S apparmor
+    check: {type: package_installed, packages: [apparmor]}
+  - id: package_aide_installed
+    level: 2
+    severity: medium
+    title: Install AIDE
+    description: AIDE is not in the official Arch repositories (AUR only).
+    fixtext: Install aide from the AUR, initialise the database and schedule a periodic check.
+    check: {type: package_installed, packages: [aide]}
+
+  - id: coredump_disable_storage
+    level: 1
+    severity: medium
+    title: Disable Core Dump Storage in systemd-coredump
+    fixtext: "Set Storage=none in /etc/systemd/coredump.conf or a drop-in in /etc/systemd/coredump.conf.d/."
+    check: {type: file_regex, path_pattern: '^/etc/systemd/coredump\.conf(\.d/[^/]+\.conf)?$', pattern: '^\s*Storage\s*=\s*none\s*$'}
+  - id: coredump_disable_backtraces
+    level: 1
+    severity: medium
+    title: Disable Core Dump Backtraces in systemd-coredump
+    fixtext: "Set ProcessSizeMax=0 in /etc/systemd/coredump.conf or a drop-in."
+    check: {type: file_regex, path_pattern: '^/etc/systemd/coredump\.conf(\.d/[^/]+\.conf)?$', pattern: '^\s*ProcessSizeMax\s*=\s*0\s*$'}
+  - id: sysctl_fs_suid_dumpable
+    level: 1
+    severity: medium
+    title: Disable Core Dumps for SUID Programs
+    fixtext: "Add 'fs.suid_dumpable = 0' to /etc/sysctl.d/60-cis.conf and run sysctl --system."
+    check: {type: sysctl, name: fs.suid_dumpable, value: 0}
+  - id: sysctl_kernel_randomize_va_space
+    level: 1
+    severity: medium
+    title: Enable Randomized Layout of Virtual Address Space
+    fixtext: "Add 'kernel.randomize_va_space = 2' to /etc/sysctl.d/60-cis.conf."
+    check: {type: sysctl, name: kernel.randomize_va_space, value: 2}
+  - id: sysctl_kernel_yama_ptrace_scope
+    level: 1
+    severity: medium
+    title: Restrict Usage of ptrace to Descendant Processes
+    fixtext: "Add 'kernel.yama.ptrace_scope = 1' to /etc/sysctl.d/60-cis.conf."
+    check: {type: sysctl, name: kernel.yama.ptrace_scope, allowed: '1|2|3'}
+  - id: sysctl_kernel_dmesg_restrict
+    level: 1
+    severity: low
+    title: Restrict Access to Kernel Message Buffer
+    fixtext: "Add 'kernel.dmesg_restrict = 1' to /etc/sysctl.d/60-cis.conf."
+    check: {type: sysctl, name: kernel.dmesg_restrict, value: 1}
+  - id: sysctl_kernel_kptr_restrict
+    level: 1
+    severity: medium
+    title: Restrict Exposed Kernel Pointer Addresses
+    fixtext: "Add 'kernel.kptr_restrict = 1' (or 2) to /etc/sysctl.d/60-cis.conf."
+    check: {type: sysctl, name: kernel.kptr_restrict, allowed: '1|2'}
+  - id: sysctl_fs_protected_hardlinks
+    level: 1
+    severity: medium
+    title: Enable Kernel Parameter to Enforce DAC on Hardlinks
+    check: {type: sysctl, name: fs.protected_hardlinks, value: 1}
+  - id: sysctl_fs_protected_symlinks
+    level: 2
+    severity: medium
+    title: Enable Kernel Parameter to Enforce DAC on Symlinks
+    check: {type: sysctl, name: fs.protected_symlinks, value: 1}
+
+  - id: banner_etc_issue_cis
+    level: 1
+    severity: medium
+    title: Remove OS Information from /etc/issue
+    description: Arch's default /etc/issue shows the OS name and kernel release (\r).
+    fixtext: Replace /etc/issue with an authorised-use warning that has no \m, \r, \s or \v escapes or OS name.
+    check: {type: file_regex, path: /etc/issue, pattern: '(?i)(\\[mrsv]|arch\s*linux)', expect: absent}
+  - id: banner_etc_issue_net_cis
+    level: 1
+    severity: medium
+    title: Remove OS Information from /etc/issue.net
+    check: {type: file_regex, path: /etc/issue.net, pattern: '(?i)(\\[mrsv]|arch\s*linux)', expect: absent}
+  - id: banner_etc_motd_cis
+    level: 1
+    severity: medium
+    title: Remove OS Information from /etc/motd
+    check: {type: file_regex, path: /etc/motd, pattern: '(?i)(\\[mrsv]|arch\s*linux)', expect: absent}
+  - id: file_permissions_etc_issue
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/issue
+    check: {type: file_perms, path: /etc/issue, owner: 0, group: 0, max_mode: '0644'}
+  - id: file_permissions_etc_issue_net
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/issue.net (if present)
+    check: {type: file_perms, path: /etc/issue.net, owner: 0, group: 0, max_mode: '0644', optional: true}
+  - id: file_permissions_etc_motd
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/motd (if present)
+    check: {type: file_perms, path: /etc/motd, owner: 0, group: 0, max_mode: '0644', optional: true}
+
+# =============================================================================
+- id: services
+  title: Services
+  rules:
+  - id: service_time_sync_active
+    ssg: ntp_single_service_active
+    level: 1
+    severity: medium
+    title: Ensure Time Synchronisation Is Active
+    description: One of systemd-timesyncd, chronyd or ntpd must be running.
+    fixtext: systemctl enable --now systemd-timesyncd
+    check: {type: service_active, units: [systemd-timesyncd.service, chronyd.service, ntpd.service]}
+  - id: service_cron_enabled
+    level: 1
+    severity: medium
+    platform: package_cronie
+    title: Enable the cron Service
+    fixtext: systemctl enable --now cronie
+    check: {type: service_active, units: [cronie.service]}
+  - id: service_avahi-daemon_disabled
+    level: 1
+    severity: medium
+    title: Disable Avahi Server
+    check: {type: service_inactive, units: [avahi-daemon.service, avahi-daemon.socket]}
+  - id: service_cups_disabled
+    level: 1
+    severity: medium
+    title: Disable the CUPS Service
+    check: {type: service_inactive, units: [cups.service, cups.socket]}
+  - id: service_rpcbind_disabled
+    level: 1
+    severity: medium
+    title: Disable rpcbind Service
+    check: {type: service_inactive, units: [rpcbind.service, rpcbind.socket]}
+  - id: service_nfs_disabled
+    level: 1
+    severity: medium
+    title: Disable the NFS Server
+    check: {type: service_inactive, units: [nfs-server.service]}
+  - id: service_smb_disabled
+    level: 1
+    severity: medium
+    title: Disable Samba
+    check: {type: service_inactive, units: [smb.service, nmb.service]}
+  - id: service_vsftpd_disabled
+    level: 1
+    severity: medium
+    title: Disable vsftpd Service
+    check: {type: service_inactive, units: [vsftpd.service]}
+  - id: service_named_disabled
+    level: 1
+    severity: medium
+    title: Disable the DNS Server (named)
+    check: {type: service_inactive, units: [named.service]}
+  - id: service_dnsmasq_disabled
+    level: 1
+    severity: medium
+    title: Disable dnsmasq Service
+    description: libvirt starts its own dnsmasq processes; this checks only the standalone dnsmasq service.
+    check: {type: service_inactive, units: [dnsmasq.service]}
+  - id: service_slapd_disabled
+    level: 1
+    severity: medium
+    title: Disable the LDAP Server (slapd)
+    check: {type: service_inactive, units: [slapd.service]}
+  - id: service_snmpd_disabled
+    level: 1
+    severity: medium
+    title: Disable snmpd Service
+    check: {type: service_inactive, units: [snmpd.service]}
+  - id: service_squid_disabled
+    level: 1
+    severity: medium
+    title: Disable Squid
+    check: {type: service_inactive, units: [squid.service]}
+  - id: service_tftp_disabled
+    level: 1
+    severity: medium
+    title: Disable the TFTP Server
+    check: {type: service_inactive, units: [tftpd.service, tftpd.socket]}
+  - id: service_httpd_disabled
+    level: 1
+    severity: medium
+    title: Disable Host Web Servers (httpd, nginx)
+    description: Applies to host services only; web servers inside containers are not affected.
+    check: {type: service_inactive, units: [httpd.service, nginx.service]}
+  - id: service_dovecot_disabled
+    level: 1
+    severity: medium
+    title: Disable Dovecot
+    check: {type: service_inactive, units: [dovecot.service]}
+  - id: service_autofs_disabled
+    level: 1
+    severity: medium
+    title: Disable the Automounter
+    check: {type: service_inactive, units: [autofs.service]}
+  - id: service_bluetooth_disabled
+    level: 1
+    severity: medium
+    title: Disable Bluetooth Service
+    check: {type: service_inactive, units: [bluetooth.service]}
+  - id: service_rsyncd_disabled
+    level: 1
+    severity: medium
+    title: Disable the rsync Daemon
+    check: {type: service_inactive, units: [rsyncd.service, rsyncd.socket]}
+  - id: service_ypserv_disabled
+    level: 1
+    severity: medium
+    title: Disable NIS Server
+    check: {type: service_inactive, units: [ypserv.service]}
+  - id: package_xinetd_removed
+    level: 1
+    severity: low
+    title: Uninstall xinetd Package
+    check: {type: package_absent, packages: [xinetd]}
+  - id: service_telnet_disabled
+    ssg: package_telnetd_removed
+    level: 1
+    severity: high
+    title: Ensure the Telnet Server Is Not Running
+    description: >-
+      On Arch, telnetd ships in inetutils (which also provides hostname), so Level 1
+      checks that its socket/service is not active instead of requiring removal.
+    check: {type: service_inactive, units: [telnet.socket, telnetd.service, telnetd.socket]}
+  - id: package_telnetd_removed
+    level: 2
+    severity: medium
+    title: Ensure No Telnet Server Binary Is Present
+    description: Requires removing inetutils on Arch, so this is Level 2 only.
+    check: {type: file_absent, path_pattern: '^/usr/(s)?bin/(in\.)?telnetd$'}
+  - id: package_telnet_removed
+    level: 2
+    severity: low
+    title: Ensure the telnet Client Is Not Installed
+    description: >-
+      On Arch the telnet client ships in inetutils, which also provides hostname and
+      is installed on most systems, so this is Level 2 here (Level 1 on Debian).
+    check: {type: file_absent, path: /usr/bin/telnet}
+
+# =============================================================================
+- id: network
+  title: Network Configuration and Firewalls
+  rules:
+  - id: firewall_active
+    ssg: check_ufw_active
+    level: 1
+    severity: medium
+    title: Ensure a Host Firewall Is Active
+    description: One of iptables, nftables, ufw or firewalld must be running.
+    fixtext: systemctl enable --now nftables (or iptables/ufw/firewalld)
+    check: {type: service_active, units: [nftables.service, iptables.service, ufw.service, firewalld.service]}
+  - id: sysctl_net_ipv4_conf_all_send_redirects
+    level: 1
+    severity: medium
+    title: Disable Kernel Parameter for Sending ICMP Redirects on all IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.all.send_redirects, value: 0}
+  - id: sysctl_net_ipv4_conf_default_send_redirects
+    level: 1
+    severity: medium
+    title: Disable Kernel Parameter for Sending ICMP Redirects by Default on IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.default.send_redirects, value: 0}
+  - id: sysctl_net_ipv4_icmp_ignore_bogus_error_responses
+    level: 1
+    severity: low
+    title: Ignore Bogus ICMP Error Responses
+    check: {type: sysctl, name: net.ipv4.icmp_ignore_bogus_error_responses, value: 1}
+  - id: sysctl_net_ipv4_icmp_echo_ignore_broadcasts
+    level: 1
+    severity: low
+    title: Ignore ICMP Broadcast Echo Requests
+    check: {type: sysctl, name: net.ipv4.icmp_echo_ignore_broadcasts, value: 1}
+  - id: sysctl_net_ipv4_conf_all_accept_redirects
+    level: 1
+    severity: medium
+    title: Disable Accepting ICMP Redirects for All IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.all.accept_redirects, value: 0}
+  - id: sysctl_net_ipv4_conf_default_accept_redirects
+    level: 1
+    severity: medium
+    title: Disable Accepting ICMP Redirects by Default on IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.default.accept_redirects, value: 0}
+  - id: sysctl_net_ipv4_conf_all_secure_redirects
+    level: 1
+    severity: medium
+    title: Disable Accepting Secure ICMP Redirects for All IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.all.secure_redirects, value: 0}
+  - id: sysctl_net_ipv4_conf_default_secure_redirects
+    level: 1
+    severity: medium
+    title: Disable Accepting Secure ICMP Redirects by Default on IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.default.secure_redirects, value: 0}
+  - id: sysctl_net_ipv4_conf_all_rp_filter
+    level: 1
+    severity: medium
+    title: Enable Reverse Path Filtering for All IPv4 Interfaces
+    description: Arch's systemd defaults set loose mode (2); CIS requires strict mode (1).
+    check: {type: sysctl, name: net.ipv4.conf.all.rp_filter, value: 1}
+  - id: sysctl_net_ipv4_conf_default_rp_filter
+    level: 1
+    severity: medium
+    title: Enable Reverse Path Filtering by Default for IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.default.rp_filter, value: 1}
+  - id: sysctl_net_ipv4_conf_all_accept_source_route
+    level: 1
+    severity: medium
+    title: Disable Accepting Source-Routed Packets on all IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.all.accept_source_route, value: 0}
+  - id: sysctl_net_ipv4_conf_default_accept_source_route
+    level: 1
+    severity: medium
+    title: Disable Accepting Source-Routed Packets on IPv4 Interfaces by Default
+    check: {type: sysctl, name: net.ipv4.conf.default.accept_source_route, value: 0}
+  - id: sysctl_net_ipv4_conf_all_log_martians
+    level: 1
+    severity: low
+    title: Enable Logging of Martian Packets on all IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.all.log_martians, value: 1}
+  - id: sysctl_net_ipv4_conf_default_log_martians
+    level: 1
+    severity: low
+    title: Enable Logging of Martian Packets by Default on IPv4 Interfaces
+    check: {type: sysctl, name: net.ipv4.conf.default.log_martians, value: 1}
+  - id: sysctl_net_ipv4_tcp_syncookies
+    level: 1
+    severity: medium
+    title: Enable TCP SYN Cookies
+    check: {type: sysctl, name: net.ipv4.tcp_syncookies, value: 1}
+  - id: sysctl_net_ipv6_conf_all_accept_ra
+    level: 1
+    severity: low
+    title: Disable Accepting IPv6 Router Advertisements on all Interfaces
+    description: Hosts that get their IPv6 address by SLAAC need router advertisements; set this only for statically configured hosts.
+    check: {type: sysctl, name: net.ipv6.conf.all.accept_ra, value: 0}
+  - id: sysctl_net_ipv6_conf_default_accept_ra
+    level: 1
+    severity: low
+    title: Disable Accepting IPv6 Router Advertisements by Default
+    check: {type: sysctl, name: net.ipv6.conf.default.accept_ra, value: 0}
+  - id: sysctl_net_ipv6_conf_all_accept_redirects
+    level: 1
+    severity: medium
+    title: Disable Accepting ICMP Redirects for All IPv6 Interfaces
+    check: {type: sysctl, name: net.ipv6.conf.all.accept_redirects, value: 0}
+  - id: sysctl_net_ipv6_conf_default_accept_redirects
+    level: 1
+    severity: medium
+    title: Disable Accepting ICMP Redirects by Default on IPv6 Interfaces
+    check: {type: sysctl, name: net.ipv6.conf.default.accept_redirects, value: 0}
+  - id: sysctl_net_ipv6_conf_all_accept_source_route
+    level: 1
+    severity: medium
+    title: Disable Accepting Source-Routed Packets on all IPv6 Interfaces
+    check: {type: sysctl, name: net.ipv6.conf.all.accept_source_route, value: 0}
+  - id: sysctl_net_ipv6_conf_default_accept_source_route
+    level: 1
+    severity: medium
+    title: Disable Accepting Source-Routed Packets on IPv6 Interfaces by Default
+    check: {type: sysctl, name: net.ipv6.conf.default.accept_source_route, value: 0}
+  - id: sysctl_net_ipv4_ip_forward
+    level: 2
+    severity: medium
+    title: Disable IPv4 Forwarding
+    description: Docker, libvirt and VPN hosts need forwarding; this is Level 2 so container hosts can pass Level 1.
+    check: {type: sysctl, name: net.ipv4.ip_forward, value: 0}
+  - id: sysctl_net_ipv6_conf_all_forwarding
+    level: 2
+    severity: medium
+    title: Disable IPv6 Forwarding
+    check: {type: sysctl, name: net.ipv6.conf.all.forwarding, value: 0}
+  - id: kernel_module_dccp_disabled
+    level: 1
+    severity: medium
+    title: Disable DCCP Support
+    check: {type: modprobe_disabled, module: dccp}
+  - id: kernel_module_sctp_disabled
+    level: 1
+    severity: medium
+    title: Disable SCTP Support
+    check: {type: modprobe_disabled, module: sctp}
+  - id: kernel_module_rds_disabled
+    level: 1
+    severity: low
+    title: Disable RDS Support
+    check: {type: modprobe_disabled, module: rds}
+  - id: kernel_module_tipc_disabled
+    level: 1
+    severity: low
+    title: Disable TIPC Support
+    check: {type: modprobe_disabled, module: tipc}
+
+# =============================================================================
+- id: ssh
+  title: SSH Server
+  rules:
+  - id: file_permissions_sshd_config
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Verify Permissions on SSH Server Configuration Files
+    description: Arch installs /etc/ssh/sshd_config as 0644; CIS requires 0600.
+    fixtext: chmod 600 /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf
+    check: {type: file_perms, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', owner: 0, max_mode: '0600'}
+  - id: file_permissions_sshd_private_key
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Verify Permissions on SSH Server Private Keys
+    check: {type: file_perms, path_pattern: '^/etc/ssh/ssh_host_[^/]+_key$', owner: 0, max_mode: '0600'}
+  - id: file_permissions_sshd_pub_key
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Verify Permissions on SSH Server Public Keys
+    check: {type: file_perms, path_pattern: '^/etc/ssh/ssh_host_[^/]+_key\.pub$', owner: 0, max_mode: '0644'}
+  - id: sshd_disable_root_login
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Disable SSH Root Login
+    fixtext: Add 'PermitRootLogin no' to /etc/ssh/sshd_config.d/10-cis.conf.
+    check:
+      type: all
+      checks:
+      - {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*PermitRootLogin\s+no\s*$'}
+      - {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*PermitRootLogin\s+(?!no\s*$)\S+', expect: absent}
+  - id: sshd_disable_empty_passwords
+    level: 1
+    severity: high
+    platform: package_openssh
+    title: Disable SSH Access via Empty Passwords
+    description: Passes when PermitEmptyPasswords is unset (OpenSSH default no) or set to no.
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*PermitEmptyPasswords\s+(?!no\s*$)\S+', expect: absent}
+  - id: sshd_disable_rhosts
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Disable SSH Support for .rhosts Files
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*IgnoreRhosts\s+(?!yes\s*$)\S+', expect: absent}
+  - id: disable_host_auth
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Disable Host-Based Authentication
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*HostbasedAuthentication\s+(?!no\s*$)\S+', expect: absent}
+  - id: sshd_do_not_permit_user_env
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Do Not Allow SSH Environment Options
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*PermitUserEnvironment\s+(?!no\s*$)\S+', expect: absent}
+  - id: sshd_enable_pam
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Enable PAM in sshd
+    check:
+      type: all
+      checks:
+      - {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*UsePAM\s+yes\s*$'}
+      - {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*UsePAM\s+(?!yes\s*$)\S+', expect: absent}
+  - id: sshd_set_max_auth_tries
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Set SSH authentication attempt limit (MaxAuthTries 4 or less)
+    fixtext: Add 'MaxAuthTries 4' to /etc/ssh/sshd_config.d/10-cis.conf.
+    check: {type: file_number, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*MaxAuthTries\s+(\d+)\s*$', op: lte, value: 4}
+  - id: sshd_set_login_grace_time
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Set LoginGraceTime to 60 Seconds or Less
+    fixtext: Add 'LoginGraceTime 60' to /etc/ssh/sshd_config.d/10-cis.conf.
+    check: {type: file_number, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*LoginGraceTime\s+(\d+)s?\s*$', op: lte, value: 60, min: 1}
+  - id: sshd_set_idle_timeout
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Set SSH Client Alive Interval (1-300 seconds)
+    fixtext: Add 'ClientAliveInterval 300' to /etc/ssh/sshd_config.d/10-cis.conf.
+    check: {type: file_number, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*ClientAliveInterval\s+(\d+)\s*$', op: lte, value: 300, min: 1}
+  - id: sshd_set_keepalive
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Set SSH Client Alive Count Max (1-3)
+    fixtext: Add 'ClientAliveCountMax 3' to /etc/ssh/sshd_config.d/10-cis.conf.
+    check: {type: file_number, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*ClientAliveCountMax\s+(\d+)\s*$', op: lte, value: 3, min: 1}
+  - id: sshd_set_max_sessions
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Set SSH MaxSessions to 10 or Less
+    fixtext: Add 'MaxSessions 10' to /etc/ssh/sshd_config.d/10-cis.conf.
+    check: {type: file_number, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*MaxSessions\s+(\d+)\s*$', op: lte, value: 10}
+  - id: sshd_set_maxstartups
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Set SSH MaxStartups (10:30:60 or Stricter)
+    fixtext: Add 'MaxStartups 10:30:60' to /etc/ssh/sshd_config.d/10-cis.conf.
+    check: {type: file_number, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*MaxStartups\s+(\d+)', op: lte, value: 10}
+  - id: sshd_set_loglevel_info
+    level: 1
+    severity: low
+    platform: package_openssh
+    title: Set SSH LogLevel to INFO or VERBOSE
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*LogLevel\s+(?!(INFO|VERBOSE)\s*$)\S+', expect: absent}
+  - id: sshd_use_strong_ciphers
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Use Only Strong SSH Ciphers
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*Ciphers\s+.*(3des|blowfish|cast128|arcfour|rijndael|aes\d+-cbc)', expect: absent}
+  - id: sshd_use_strong_macs
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Use Only Strong SSH MACs
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*MACs\s+.*(hmac-md5|hmac-sha1(?!-etm)\b|umac-64|hmac-ripemd|-96)', expect: absent}
+  - id: sshd_use_strong_kex
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Use Only Strong SSH Key Exchange Algorithms
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*KexAlgorithms\s+.*(diffie-hellman-group1-sha1|diffie-hellman-group14-sha1|diffie-hellman-group-exchange-sha1)', expect: absent}
+  - id: sshd_enable_warning_banner_net
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Enable SSH Warning Banner
+    fixtext: Add 'Banner /etc/issue.net' to /etc/ssh/sshd_config.d/10-cis.conf.
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*Banner\s+/\S+'}
+  - id: sshd_limit_user_access
+    level: 1
+    severity: medium
+    platform: package_openssh
+    title: Limit Users' SSH Access
+    fixtext: Add an AllowUsers or AllowGroups line to /etc/ssh/sshd_config.d/10-cis.conf.
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*(AllowUsers|AllowGroups|DenyUsers|DenyGroups)\s+\S+'}
+  - id: sshd_disable_forwarding
+    level: 2
+    severity: medium
+    platform: package_openssh
+    title: Disable SSH Forwarding
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*DisableForwarding\s+yes\s*$'}
+  - id: sshd_disable_gssapi_auth
+    level: 2
+    severity: medium
+    platform: package_openssh
+    title: Disable GSSAPI Authentication
+    check: {type: file_regex, path_pattern: '^/etc/ssh/sshd_config(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*GSSAPIAuthentication\s+(?!no\s*$)\S+', expect: absent}
+
+# =============================================================================
+- id: access
+  title: Access, Authentication and Authorisation
+  rules:
+  - id: sudo_add_use_pty
+    level: 1
+    severity: medium
+    platform: package_sudo
+    title: Ensure sudo Runs Commands in a Pseudo Terminal
+    description: sudo 1.9.14 and later enable use_pty by default; this fails only if it is turned off.
+    check: {type: file_regex, path_pattern: '^/etc/sudoers(\.d/[^/]+)?$', pattern: '^\s*Defaults\b.*!\s*use_pty', expect: absent}
+  - id: sudo_custom_logfile
+    level: 1
+    severity: low
+    platform: package_sudo
+    title: Ensure sudo Logs to a Dedicated File
+    fixtext: Add 'Defaults logfile="/var/log/sudo.log"' with visudo -f /etc/sudoers.d/10-cis.
+    check: {type: file_regex, path_pattern: '^/etc/sudoers(\.d/[^/]+)?$', pattern: '^\s*Defaults\b.*\blogfile\s*='}
+  - id: sudo_remove_no_authenticate
+    level: 1
+    severity: medium
+    platform: package_sudo
+    title: Ensure Users Must Authenticate for sudo
+    description: Fails when any sudoers rule uses NOPASSWD or !authenticate.
+    check: {type: file_regex, path_pattern: '^/etc/sudoers(\.d/[^/]+)?$', pattern: '^\s*[^#\s].*(NOPASSWD\s*:|!\s*authenticate)', expect: absent}
+  - id: sudo_require_reauthentication
+    level: 1
+    severity: medium
+    platform: package_sudo
+    title: Ensure sudo Re-authentication Timeout Is 15 Minutes or Less
+    check: {type: file_regex, path_pattern: '^/etc/sudoers(\.d/[^/]+)?$', pattern: '^\s*Defaults\b.*\btimestamp_timeout\s*=\s*(-\d+|1[6-9]|[2-9]\d|\d{3,})', expect: absent}
+  - id: use_pam_wheel_group_for_su
+    level: 1
+    severity: medium
+    title: Restrict su to the wheel Group
+    fixtext: Uncomment 'auth required pam_wheel.so use_uid' in /etc/pam.d/su and /etc/pam.d/su-l.
+    check: {type: file_regex, path: /etc/pam.d/su, pattern: '^\s*auth\s+required\s+pam_wheel\.so\b.*\buse_uid\b'}
+
+  - id: accounts_passwords_pam_faillock_enabled
+    level: 1
+    severity: medium
+    title: Lock Accounts After Failed Password Attempts (pam_faillock)
+    check: {type: file_regex, path: /etc/pam.d/system-auth, pattern: '^\s*auth\s+.*pam_faillock\.so'}
+  - id: accounts_passwords_pam_faillock_deny
+    level: 1
+    severity: medium
+    title: Lock Accounts After 5 or Fewer Failed Attempts
+    description: Passes if deny is unset (pam_faillock default 3) or set between 1 and 5.
+    check:
+      type: any
+      checks:
+      - {type: file_regex, path: /etc/security/faillock.conf, pattern: '^\s*deny\s*=', expect: absent}
+      - {type: file_number, path: /etc/security/faillock.conf, pattern: '^\s*deny\s*=\s*(\d+)\s*$', op: lte, value: 5, min: 1}
+  - id: accounts_passwords_pam_faillock_unlock_time
+    level: 1
+    severity: medium
+    title: Set Lockout Time for Failed Password Attempts (0 or 900+ seconds)
+    description: The pam_faillock default (600 seconds) is shorter than CIS requires.
+    fixtext: Set 'unlock_time = 900' in /etc/security/faillock.conf.
+    check:
+      type: any
+      checks:
+      - {type: file_number, path: /etc/security/faillock.conf, pattern: '^\s*unlock_time\s*=\s*(\d+)\s*$', op: eq, value: 0}
+      - {type: file_number, path: /etc/security/faillock.conf, pattern: '^\s*unlock_time\s*=\s*(\d+)\s*$', op: gte, value: 900}
+  - id: accounts_password_pam_pwquality_enabled
+    level: 1
+    severity: medium
+    title: Enable pam_pwquality for Password Changes
+    fixtext: Install libpwquality and add 'password requisite pam_pwquality.so retry=3' before pam_unix in /etc/pam.d/system-auth.
+    check: {type: file_regex, path_pattern: '^/etc/pam\.d/(system-auth|passwd)$', pattern: '^\s*password\s+\S+\s+pam_pwquality\.so'}
+  - id: accounts_password_pam_minlen
+    level: 1
+    severity: medium
+    title: Require Passwords of at Least 14 Characters
+    check: {type: file_number, path_pattern: '^/etc/security/pwquality\.conf(\.d/[^/]+\.conf)?$', pattern: '^\s*minlen\s*=\s*(\d+)\s*$', op: gte, value: 14}
+  - id: accounts_password_pam_minclass
+    level: 1
+    severity: medium
+    title: Require Four Character Classes in Passwords
+    check: {type: file_number, path_pattern: '^/etc/security/pwquality\.conf(\.d/[^/]+\.conf)?$', pattern: '^\s*minclass\s*=\s*(\d+)\s*$', op: gte, value: 4}
+  - id: accounts_password_pam_pwhistory_remember
+    level: 1
+    severity: medium
+    title: Prevent Reuse of the Last 24 Passwords
+    check:
+      type: all
+      checks:
+      - {type: file_regex, path_pattern: '^/etc/pam\.d/(system-auth|passwd)$', pattern: '^\s*password\s+\S+\s+pam_pwhistory\.so'}
+      - type: any
+        checks:
+        - {type: file_number, path_pattern: '^/etc/pam\.d/(system-auth|passwd)$', pattern: 'pam_pwhistory\.so\b.*\bremember=(\d+)', op: gte, value: 24}
+        - {type: file_number, path: /etc/security/pwhistory.conf, pattern: '^\s*remember\s*=\s*(\d+)\s*$', op: gte, value: 24}
+  - id: no_empty_passwords_unix
+    level: 1
+    severity: high
+    title: Prevent Login to Accounts with Empty Passwords (no nullok)
+    description: Arch's default /etc/pam.d/system-auth passes nullok to pam_unix.
+    fixtext: Remove nullok from the pam_unix.so lines in /etc/pam.d/system-auth.
+    check: {type: file_regex, path_pattern: '^/etc/pam\.d/[^/]+$', pattern: '^\s*[^#\s].*pam_unix\.so\b.*\bnullok\b', expect: absent}
+  - id: set_password_hashing_algorithm_logindefs
+    level: 1
+    severity: medium
+    title: Use yescrypt or SHA-512 for Password Hashing
+    check: {type: file_regex, path: /etc/login.defs, pattern: '^\s*ENCRYPT_METHOD\s+(YESCRYPT|SHA512)\s*$'}
+  - id: accounts_maximum_age_login_defs
+    level: 1
+    severity: medium
+    title: Set Password Maximum Age (365 Days or Less)
+    fixtext: Set 'PASS_MAX_DAYS 365' in /etc/login.defs (applies to new accounts; use chage for existing ones).
+    check: {type: file_number, path: /etc/login.defs, pattern: '^\s*PASS_MAX_DAYS\s+(\d+)\s*$', op: lte, value: 365, min: 1}
+  - id: accounts_minimum_age_login_defs
+    level: 2
+    severity: medium
+    title: Set Password Minimum Age (1 Day or More)
+    check: {type: file_number, path: /etc/login.defs, pattern: '^\s*PASS_MIN_DAYS\s+(\d+)\s*$', op: gte, value: 1}
+  - id: accounts_password_warn_age_login_defs
+    level: 1
+    severity: medium
+    title: Set Password Warning Age (7 Days or More)
+    check: {type: file_number, path: /etc/login.defs, pattern: '^\s*PASS_WARN_AGE\s+(\d+)\s*$', op: gte, value: 7}
+  - id: accounts_umask_etc_login_defs
+    level: 1
+    severity: medium
+    title: Set Default umask in /etc/login.defs (027 or Stricter)
+    check: {type: file_regex, path: /etc/login.defs, pattern: '^\s*UMASK\s+0*[0-7]?[2367]7\s*$'}
+  - id: accounts_umask_etc_profile
+    level: 1
+    severity: medium
+    title: Set Default umask in Shell Startup Files (027 or Stricter)
+    description: Arch's /etc/profile sets umask 022.
+    fixtext: Change 'umask 022' to 'umask 027' in /etc/profile.
+    check:
+      type: all
+      checks:
+      - {type: file_regex, path_pattern: '^/etc/(profile|bash\.bashrc|profile\.d/[^/]+\.sh)$', pattern: '^\s*umask\s+0*[0-7]?[2367]7\b'}
+      - {type: file_regex, path_pattern: '^/etc/(profile|bash\.bashrc|profile\.d/[^/]+\.sh)$', pattern: '^\s*umask\s+0*[0-7]?([0145][0-7]|[0-7][0-6])\b', expect: absent}
+  - id: accounts_tmout
+    level: 1
+    severity: medium
+    title: Set Interactive Session Timeout (TMOUT 900 Seconds or Less)
+    fixtext: Create /etc/profile.d/tmout.sh with 'readonly TMOUT=900' and 'export TMOUT'.
+    check: {type: file_number, path_pattern: '^/etc/(profile|bash\.bashrc|profile\.d/[^/]+\.sh)$', pattern: '^\s*(?:readonly\s+|declare\s+-r\s+|typeset\s+-r\s+|export\s+)?TMOUT=(\d+)\b', op: lte, value: 900, min: 1}
+
+  - id: accounts_no_uid_except_zero
+    level: 1
+    severity: high
+    title: Verify Only root Has UID 0
+    check: {type: file_regex, path: /etc/passwd, pattern: '^(?!root:)[^:]*:[^:]*:0:', expect: absent}
+  - id: accounts_root_gid_zero
+    level: 1
+    severity: high
+    title: Verify root Has Primary GID 0
+    check: {type: file_regex, path: /etc/passwd, pattern: '^root:[^:]*:0:0:'}
+  - id: groups_no_zero_gid_except_root
+    level: 1
+    severity: high
+    title: Verify Only the root Group Has GID 0
+    check: {type: file_regex, path: /etc/group, pattern: '^(?!root:)[^:]*:[^:]*:0:', expect: absent}
+  - id: no_empty_passwords_etc_shadow
+    level: 1
+    severity: high
+    title: Ensure No Account Has an Empty Password
+    check: {type: file_regex, path: /etc/shadow, pattern: '^[^:]+::', expect: absent}
+  - id: accounts_password_all_shadowed
+    level: 1
+    severity: medium
+    title: Verify All Account Password Hashes Are Shadowed
+    check: {type: file_regex, path: /etc/passwd, pattern: '^[^:]+:(?!x:)[^:]*:', expect: absent}
+  - id: no_shelllogin_for_systemaccounts
+    level: 1
+    severity: medium
+    title: Ensure System Accounts Do Not Have a Login Shell
+    description: Accounts with UID 1-999 (except sync, shutdown, halt) must use nologin or false.
+    check: {type: file_regex, path: /etc/passwd, pattern: '^(?!(?:sync|shutdown|halt):)[^:]*:[^:]*:(?:[1-9]|[1-9]\d|[1-9]\d\d):[^:]*:[^:]*:[^:]*:(?!(?:/usr)?/s?bin/(?:nologin|false)\s*$)[^:\n]*$', expect: absent}
+  - id: file_permissions_home_directories
+    level: 1
+    severity: medium
+    title: Home Directories Are Not Group-Writable or World-Accessible (0750)
+    check: {type: file_perms, path_pattern: '^/home/[^/.][^/]*$', dir: true, max_mode: '0750', optional: true}
+
+# =============================================================================
+- id: permissions
+  title: System File Permissions
+  rules:
+  - id: file_permissions_etc_passwd
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/passwd
+    check: {type: file_perms, path: /etc/passwd, owner: 0, group: 0, max_mode: '0644'}
+  - id: file_permissions_etc_group
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/group
+    check: {type: file_perms, path: /etc/group, owner: 0, group: 0, max_mode: '0644'}
+  - id: file_permissions_etc_shadow
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/shadow
+    check: {type: file_perms, path: /etc/shadow, owner: 0, max_mode: '0640'}
+  - id: file_permissions_etc_gshadow
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/gshadow
+    check: {type: file_perms, path: /etc/gshadow, owner: 0, max_mode: '0640'}
+  - id: file_permissions_backup_etc_passwd
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/passwd-
+    check: {type: file_perms, path: /etc/passwd-, owner: 0, group: 0, max_mode: '0644', optional: true}
+  - id: file_permissions_backup_etc_group
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/group-
+    check: {type: file_perms, path: /etc/group-, owner: 0, group: 0, max_mode: '0644', optional: true}
+  - id: file_permissions_backup_etc_shadow
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/shadow-
+    check: {type: file_perms, path: /etc/shadow-, owner: 0, max_mode: '0640', optional: true}
+  - id: file_permissions_backup_etc_gshadow
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/gshadow-
+    check: {type: file_perms, path: /etc/gshadow-, owner: 0, max_mode: '0640', optional: true}
+  - id: file_permissions_etc_shells
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/shells
+    check: {type: file_perms, path: /etc/shells, owner: 0, group: 0, max_mode: '0644'}
+  - id: file_permissions_etc_security_opasswd
+    level: 1
+    severity: medium
+    title: Verify Permissions on /etc/security/opasswd (if present)
+    check: {type: file_perms, path: /etc/security/opasswd, owner: 0, group: 0, max_mode: '0600', optional: true}
+  - id: file_permissions_crontab
+    level: 1
+    severity: medium
+    platform: package_cronie
+    title: Verify Permissions on /etc/crontab (if present)
+    check: {type: file_perms, path: /etc/crontab, owner: 0, group: 0, max_mode: '0600', optional: true}
+  - id: file_permissions_cron_dirs
+    ssg: file_permissions_cron_d
+    level: 1
+    severity: medium
+    platform: package_cronie
+    title: Verify Permissions on cron Directories (0700)
+    description: Covers /etc/cron.d, cron.hourly, cron.daily, cron.weekly and cron.monthly. Arch ships them as 0755.
+    fixtext: chmod 700 /etc/cron.d /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly
+    check: {type: file_perms, path_pattern: '^/etc/cron\.(d|hourly|daily|weekly|monthly)$', dir: true, owner: 0, group: 0, max_mode: '0700', optional: true}
+  - id: file_cron_allow_exists
+    level: 1
+    severity: medium
+    platform: package_cronie
+    title: Ensure cron Is Restricted to Authorised Users (/etc/cron.allow)
+    fixtext: touch /etc/cron.allow && chmod 640 /etc/cron.allow; list allowed users in it.
+    check: {type: file_perms, path: /etc/cron.allow, owner: 0, max_mode: '0640'}
+
+# =============================================================================
+- id: logging
+  title: Logging and Auditing
+  rules:
+  - id: service_systemd-journald_enabled
+    level: 1
+    severity: medium
+    title: Ensure systemd-journald Is Running
+    check: {type: service_active, units: [systemd-journald.service]}
+  - id: journald_storage
+    level: 1
+    severity: medium
+    title: Ensure journald Stores Logs Persistently
+    description: Passes with Storage=persistent, or with Storage unset/auto and an existing /var/log/journal.
+    check:
+      type: any
+      checks:
+      - {type: file_regex, path_pattern: '^/etc/systemd/journald\.conf(\.d/[^/]+\.conf)?$', pattern: '^\s*Storage\s*=\s*persistent\s*$'}
+      - type: all
+        checks:
+        - {type: file_regex, path_pattern: '^/etc/systemd/journald\.conf(\.d/[^/]+\.conf)?$', pattern: '^\s*Storage\s*=\s*(?!auto\s*$)\S+', expect: absent}
+        - {type: file_exists, path: /var/log/journal, dir: true}
+  - id: journald_compress
+    level: 1
+    severity: low
+    title: Ensure journald Compresses Large Log Files
+    check: {type: file_regex, path_pattern: '^/etc/systemd/journald\.conf(\.d/[^/]+\.conf)?$', pattern: '(?i)^\s*Compress\s*=\s*(no|false|0|off)\s*$', expect: absent}
+  - id: package_audit_installed
+    level: 2
+    severity: medium
+    title: Install the Audit Daemon
+    check: {type: package_installed, packages: [audit]}
+  - id: service_auditd_enabled
+    level: 2
+    severity: medium
+    title: Enable auditd Service
+    check: {type: service_active, units: [auditd.service]}
+
+# =============================================================================
+- id: vulnerabilities
+  title: Known Vulnerabilities (arch-audit)
+  description: >-
+    arch-audit compares installed packages with the Arch Linux Security Tracker.
+    The arch-audit-report.timer (see scap/arch-audit/) writes its results to
+    /var/lib/arch-audit/, and these rules read those files.
+  rules:
+  - id: arch_audit_report_timer_active
+    ssg: ''
+    level: 1
+    severity: medium
+    title: Ensure arch-audit Runs Regularly
+    fixtext: Install arch-audit and the arch-audit-report service and timer from the PatchMon repo, then systemctl enable --now arch-audit-report.timer.
+    check:
+      type: all
+      checks:
+      - {type: service_active, units: [arch-audit-report.timer]}
+      - {type: file_regex, path: /var/lib/arch-audit/upgradable.txt, pattern: '^# arch-audit report'}
+  - id: arch_audit_no_upgradable_vulnerabilities
+    ssg: security_patches_up_to_date
+    level: 1
+    severity: high
+    title: Ensure No Vulnerable Packages Have Fixed Versions Pending
+    description: >-
+      Fails when arch-audit reports a vulnerable package that already has a fixed
+      version in the repositories. The report lists package|severity|type|fixed version.
+    rationale: Known vulnerabilities with available fixes are the most common way systems are compromised.
+    fixtext: Run pacman -Syu, then systemctl start arch-audit-report.service to refresh the report.
+    check:
+      type: all
+      checks:
+      - {type: file_regex, path: /var/lib/arch-audit/upgradable.txt, pattern: '^# arch-audit report'}
+      - {type: file_regex, path: /var/lib/arch-audit/upgradable.txt, pattern: '^[^#\s][^|]*\|', expect: absent}
+  - id: arch_audit_no_high_risk_vulnerabilities
+    ssg: ''
+    level: 2
+    severity: medium
+    title: Ensure No Installed Package Has a High or Critical Risk Vulnerability
+    description: >-
+      Fails when arch-audit reports any installed package with a High or Critical
+      risk issue, including ones that have no fix released yet.
+    fixtext: Review /var/lib/arch-audit/report.txt; upgrade, mitigate or remove the affected packages.
+    check:
+      type: all
+      checks:
+      - {type: file_regex, path: /var/lib/arch-audit/report.txt, pattern: '^# arch-audit report'}
+      - {type: file_regex, path: /var/lib/arch-audit/report.txt, pattern: '^[^#\s][^|]*\|(Critical|High) risk\|', expect: absent}

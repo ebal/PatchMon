@@ -1,0 +1,13 @@
+# Refresh the arch-audit report after every package transaction so the
+# OpenSCAP "fixed versions pending" rule clears right after pacman -Syu.
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Refreshing arch-audit report for PatchMon...
+When = PostTransaction
+Exec = /usr/bin/systemctl start --no-block arch-audit-report.service

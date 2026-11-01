@@ -14,3 +14,8 @@ backups/
 *.swp
 *~
 .DS_Store
+
+# SCAP build intermediates (the datastream scap/ssg-arch-ds.xml is committed)
+scap/ssg-arch-xccdf.xml
+scap/ssg-arch-oval.xml
+__pycache__/

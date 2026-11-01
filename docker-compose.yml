@@ -35,6 +35,10 @@ services:
       GUACD_ADDRESS: "127.0.0.1:4822"
     ports:
       - "${HOST_BIND_ADDRESS}:${HOST_PORT}:${PORT}"
+    volumes:
+      # Arch Linux OpenSCAP content (no upstream SSG exists); built by scap/build.py.
+      # Agents on Arch download it like any other ssg-<os>-ds.xml file.
+      - ./scap/ssg-arch-ds.xml:/app/ssg-content/ssg-arch-ds.xml:ro
     networks:
       - frontend
       - backend

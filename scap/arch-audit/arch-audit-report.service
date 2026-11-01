@@ -1,0 +1,15 @@
+[Unit]
+Description=Write arch-audit vulnerability report for PatchMon OpenSCAP
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/arch-audit-report
+Nice=10
+ProtectSystem=strict
+StateDirectory=arch-audit
+StateDirectoryMode=0755
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

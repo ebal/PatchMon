@@ -2,10 +2,10 @@
 
 A Docker Compose setup for self-hosting [PatchMon](https://github.com/PatchMon/PatchMon),
 a web dashboard for tracking package updates and patch status across your Linux
-hosts. It runs the official pre-built images (server, PostgreSQL, Redis, and
+hosts. It runs the official pre-built images (server, PostgreSQL, [Valkey](https://valkey.io/), and
 the [Apache Guacamole](https://guacamole.apache.org/) `guacd` daemon for
 in-browser RDP). Every setting comes from a `.env` file, and the database and
-Redis sit on an internal network that nothing outside the stack can reach.
+Valkey sit on an internal network that nothing outside the stack can reach.
 
 This setup is based on the
 [upstream compose file](https://github.com/PatchMon/PatchMon/blob/main/docker/docker-compose.yml),
@@ -15,8 +15,11 @@ with these changes:
 - The host bind address and host port are separate from the port the server
   listens on inside its container.
 - There are two networks: `backend` (internal only, for the database and
-  Redis) and `frontend` (publishes the web UI).
-- Only the server gets the full `.env`. The database and Redis get only the
+  Valkey) and `frontend` (publishes the web UI).
+- [Valkey](https://valkey.io/) 9, a Redis-compatible fork, replaces Redis. Its
+  compose service is still named `redis`, so PatchMon's `REDIS_*` settings are
+  unchanged, and it runs as the unprivileged `valkey` user.
+- Only the server gets the full `.env`. The database and Valkey get only the
   variables they need, so secrets like `JWT_SECRET` stay out of them.
 - Every service has a healthcheck, and `guacd` runs hardened (read-only root
   filesystem, all capabilities dropped, `no-new-privileges`, memory and CPU
@@ -180,7 +183,7 @@ gunzip -c patchmon-YYYY-MM-DD.sql.gz \
 | --- | --- | --- |
 | `{"code":"host_mismatch","error":"Host not allowed..."}` | The URL in your browser is not in `CORS_ORIGIN`. | Add the exact URL to `CORS_ORIGIN`, then run `docker compose up -d`. |
 | `guacd` keeps restarting after the server restarts | `guacd` shares the server's network namespace. When the server's namespace goes away, `guacd` exits on purpose so its restart policy joins the new one. | Nothing to fix. It recovers on its own once the server is healthy. |
-| The server never becomes `healthy` | It can't reach the database or Redis, or a migration failed. | Check `docker compose logs server` and the database and Redis health status. |
+| The server never becomes `healthy` | It can't reach the database or Valkey, or a migration failed. | Check `docker compose logs server` and the database and `redis` (Valkey) health status. |
 
 ## Security notes
 
@@ -209,7 +212,7 @@ also BSD-3-Clause. Its copyright notice is kept in [scap/NOTICE](scap/NOTICE).
 They are not a CIS Benchmark and are not endorsed by the Center for Internet
 Security.
 
-PatchMon, PostgreSQL, Redis and Guacamole are not part of this repository.
+PatchMon, PostgreSQL, Valkey and Guacamole are not part of this repository.
 The compose file pulls their official images, and each one is covered by its
 own upstream license. See the [PatchMon repository](https://github.com/PatchMon/PatchMon)
 for PatchMon's license.

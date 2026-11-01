@@ -7,6 +7,7 @@
 #   - Image tags pinned via variables (no :latest).
 #   - Host side of the port mapping is HOST_BIND_ADDRESS:HOST_PORT, decoupled
 #     from the container's listen PORT.
+#   - Valkey 9 instead of Redis (Redis-compatible; service still named "redis").
 #   - Two networks: "backend" is internal-only (no host/outside access) and
 #     carries database + redis; "frontend" lets the server publish its port.
 #   - Only the server receives the full .env; database and redis receive only
@@ -75,20 +76,23 @@ services:
       start_period: 60s
     logging: *default-logging
 
+  # Valkey (Redis-compatible fork) under the service name "redis", so the
+  # server's REDIS_HOST/REDIS_* settings stay unchanged.
   redis:
-    image: redis:${REDIS_IMAGE_TAG}
+    image: valkey/valkey:${VALKEY_IMAGE_TAG}
     restart: unless-stopped
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
-      REDISCLI_AUTH: ${REDIS_PASSWORD}
-    # Password read from env at runtime instead of being written into the command line.
-    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+      # Appended to valkey-server by the image entrypoint, which then drops to the
+      # unprivileged valkey user (no command override, so it never runs as root).
+      # The server rewrites its process title, so the password is not shown in ps.
+      VALKEY_EXTRA_FLAGS: "--requirepass ${REDIS_PASSWORD}"
+      VALKEYCLI_AUTH: ${REDIS_PASSWORD}
     volumes:
-      - redis_data:/data
+      - valkey_data:/data
     networks:
       - backend
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 3s
       timeout: 5s
       retries: 10
@@ -131,7 +135,7 @@ services:
 
 volumes:
   postgres_data:
-  redis_data:
+  valkey_data:
 
 networks:
   frontend:

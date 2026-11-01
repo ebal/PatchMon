@@ -19,6 +19,9 @@ with these changes:
 - [Valkey](https://valkey.io/) 9, a Redis-compatible fork, replaces Redis. Its
   compose service is still named `redis`, so PatchMon's `REDIS_*` settings are
   unchanged, and it runs as the unprivileged `valkey` user.
+- PostgreSQL 18 (`18-alpine3.24`) instead of upstream's 17. The 18 image keeps
+  its data in `/var/lib/postgresql/18/docker`, so the volume (`postgres18_data`)
+  is mounted at `/var/lib/postgresql`.
 - Only the server gets the full `.env`. The database and Valkey get only the
   variables they need, so secrets like `JWT_SECRET` stay out of them.
 - Every service has a healthcheck, and `guacd` runs hardened (read-only root
@@ -158,9 +161,61 @@ docker compose up -d
    docker compose pull && docker compose up -d
    ```
 
+A new PostgreSQL **minor** version (for example 18.6 to 18.7) is an ordinary
+image upgrade. A new **major** version cannot read the old data files, so it
+needs a [major upgrade](#upgrade-postgresql-to-a-new-major-version).
+
+### Upgrade PostgreSQL to a new major version
+
+This is how the stack moved from PostgreSQL 17 to 18. It dumps the database,
+restores it into a new volume, and leaves the old volume untouched until you
+are sure the upgrade worked. Example for 18 to 19:
+
+1. Stop the server so nothing writes during the dump, then dump the database
+   and the roles into `backups/`, which git ignores:
+
+   ```bash
+   docker compose stop server guacd
+   install -d -m 700 backups
+   ts=$(date +%Y%m%d-%H%M%S)
+   docker compose exec -T database sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+     > "backups/patchmon_db-$ts.dump"
+   docker compose exec -T database sh -c 'pg_dumpall -U "$POSTGRES_USER" --globals-only' \
+     > "backups/globals-$ts.sql"
+   chmod 600 backups/*
+   ```
+
+2. Set `POSTGRES_IMAGE_TAG` to the new major version in `.env` and
+   `.env.example`. In `docker-compose.yml`, rename the `postgres18_data` volume
+   to `postgres19_data` in both places. Check the new image's release notes for
+   any change to its data path.
+
+3. Start only the new, empty database and restore the dump into it in a single
+   transaction:
+
+   ```bash
+   docker compose rm -sf database
+   docker compose up -d --no-deps database
+   docker compose exec -T database sh -c \
+     'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --single-transaction --no-owner --role="$POSTGRES_USER"' \
+     < backups/patchmon_db-<timestamp>.dump
+   docker compose exec -T database sh -c 'vacuumdb -U "$POSTGRES_USER" -d "$POSTGRES_DB" --analyze-only'
+   ```
+
+4. Compare the row counts per table with the old database, then start
+   PatchMon. The server log should say `migrations: already up to date`.
+
+   ```bash
+   docker compose up -d
+   docker compose logs server | grep -E 'migrations|database connected'
+   ```
+
+5. Once agents report and the UI works, remove the old volume:
+   `docker volume rm patchmon_postgres18_data`.
+
 ### Back up the database
 
-All PatchMon data lives in the `postgres_data` volume. To dump it:
+All PatchMon data lives in the `postgres18_data` volume. To dump it:
 
 ```bash
 docker compose exec -T database sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \

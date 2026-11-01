@@ -1,0 +1,16 @@
+# Live configuration with secrets - never commit. Use .env.example as the template.
+.env
+.env.*
+!.env.example
+
+# Local backups and database dumps (contain data and password hashes)
+backups/
+*.dump
+*.sql
+*.sql.gz
+*.bak
+
+# Editor / OS noise
+*.swp
+*~
+.DS_Store

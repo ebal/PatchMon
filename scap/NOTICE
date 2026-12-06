@@ -9,6 +9,9 @@ them, are adapted from the ComplianceAsCode project (SCAP Security Guide):
 Rule IDs, titles, descriptions, rationales and fix text taken or adapted
 from that project are covered by its license, reproduced below.
 
+ssg-ubuntu2604-ds.xml is a ComplianceAsCode datastream for Ubuntu 26.04
+(SSG 0.1.83) built from that project and covered by the same license.
+
 CIS and CIS Benchmarks are trademarks of the Center for Internet Security,
 Inc. (CIS). This content is not a CIS Benchmark and is not affiliated with,
 endorsed by or certified by CIS. "Level 1" and "Level 2" refer to the

@@ -35,7 +35,7 @@ with these changes:
 | `docker-compose.yml` | Service definitions. Has no secrets. |
 | `.env.example` | Template with every variable and a comment on each. Safe to commit. |
 | `.env` | Your live config, with secrets. Keep it at `chmod 600` and never commit it. |
-| `scap/` | OpenSCAP content for Arch Linux hosts, mounted into the server. See [scap/README.md](scap/README.md). |
+| `scap/` | OpenSCAP content for Arch Linux and Ubuntu 26.04 hosts, mounted into the server. See [scap/README.md](scap/README.md). |
 
 ### OpenSCAP on Arch Linux
 
@@ -44,6 +44,14 @@ hosts report "Some compliance tools failed to install". This setup adds CIS-styl
 Level 1/Level 2 content for Arch (`scap/ssg-arch-ds.xml`) and serves it to agents.
 [scap/README.md](scap/README.md) covers host setup, the arch-audit integration,
 and how to change the rules.
+
+### OpenSCAP on Ubuntu 26.04
+
+The server image ships SCAP Security Guide content for Ubuntu 22.04 and 24.04
+but not 26.04. `scap/ssg-ubuntu2604-ds.xml` is the ComplianceAsCode datastream
+for Ubuntu 26.04 (SSG 0.1.83, CIS Level 1 Server and Workstation profiles). It
+is mounted into the server, and Ubuntu 26.04 agents download it like the
+built-in files.
 
 ## Installation
 

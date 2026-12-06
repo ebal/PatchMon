@@ -67,7 +67,7 @@ services:
       # PostgreSQL 18+ images keep data in /var/lib/postgresql/<major>/docker and
       # expect the volume at /var/lib/postgresql (a .../data mount is refused).
       # Major upgrades need a dump/restore into a new volume; see README.
-      - postgres18_data:/var/lib/postgresql
+      - postgres19_data:/var/lib/postgresql
     networks:
       - backend
     healthcheck:
@@ -137,7 +137,7 @@ services:
     logging: *default-logging
 
 volumes:
-  postgres18_data:
+  postgres19_data:
   valkey_data:
 
 networks:

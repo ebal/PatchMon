@@ -24,6 +24,8 @@ with these changes:
   is mounted at `/var/lib/postgresql`.
 - Only the server gets the full `.env`. The database and Valkey get only the
   variables they need, so secrets like `JWT_SECRET` stay out of them.
+- A `backup` service dumps the database every day (see
+  [Back up the database](#back-up-the-database)).
 - Every service has a healthcheck, and `guacd` runs hardened (read-only root
   filesystem, all capabilities dropped, `no-new-privileges`, memory and CPU
   limits).
@@ -35,6 +37,7 @@ with these changes:
 | `docker-compose.yml` | Service definitions. Has no secrets. |
 | `.env.example` | Template with every variable and a comment on each. Safe to commit. |
 | `.env` | Your live config, with secrets. Keep it at `chmod 600` and never commit it. |
+| `backup/backup.sh` | Daily database backup script, run by the `backup` service. |
 | `scap/` | OpenSCAP content for Arch Linux and Ubuntu 26.04 hosts, mounted into the server. See [scap/README.md](scap/README.md). |
 
 ### OpenSCAP on Arch Linux
@@ -223,22 +226,48 @@ untouched until you are sure the upgrade worked. Example for 19 to 20:
 
 ### Back up the database
 
-All PatchMon data lives in the `postgres19_data` volume. To dump it:
+The `backup` service dumps the database every day at `BACKUP_TIME` (03:30
+Europe/Athens by default) into `BACKUP_DIR` on the host and keeps
+`BACKUP_KEEP_DAYS` days (14 by default). Each run writes two files, both
+`chmod 600`:
+
+| File | Content |
+| --- | --- |
+| `patchmon_db-YYYYmmdd-HHMMSS.dump` | The database, `pg_dump -Fc` (custom format, compressed). |
+| `globals-YYYYmmdd-HHMMSS.sql` | The roles, `pg_dumpall --globals-only`. |
+
+It runs on the same `postgres` image as the database, so `pg_dump` always
+matches the server's major version. Before it keeps a dump, it checks that the
+dump holds data for every table in the live database. A failed run leaves no
+partial files and does not count as a backup. On first start, and whenever the
+newest good backup is more than a day old, it backs up at once.
+
+The settings are in the `Database backup` block of `.env`. `BACKUP_DIR` must
+exist and be writable by `BACKUP_UID:BACKUP_GID`:
 
 ```bash
-docker compose exec -T database sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
-  | gzip > "patchmon-$(date +%F).sql.gz"
+install -d -m 700 /mnt/ST8000VN004/backup/patchmon
 ```
 
-To restore a dump into an empty database:
+Check that it works:
 
 ```bash
-gunzip -c patchmon-YYYY-MM-DD.sql.gz \
-  | docker compose exec -T database sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+docker compose ps backup            # "healthy" while the newest backup is under 26 hours old
+docker compose logs backup          # one "ok:" line per backup, with table count and size
+docker compose exec backup patchmon-backup run    # back up now
 ```
 
-> **Note:** No backup is scheduled yet. Run the dump from cron or your backup
-> tool if you want regular coverage.
+The service turns `unhealthy` when no good backup is younger than 26 hours,
+so a monitor that watches container health catches a missed day.
+
+To restore a dump, follow steps 3 and 4 of
+[Upgrade PostgreSQL to a new major version](#upgrade-postgresql-to-a-new-major-version):
+start the database on an empty volume, then `pg_restore` the `.dump` file in a
+single transaction.
+
+> **Note:** `BACKUP_DIR` is on the same disk as the Docker volumes. It protects
+> against a broken upgrade or deleted data, not against losing the disk. Copy
+> it off the host if you need that.
 
 ## Troubleshooting
 

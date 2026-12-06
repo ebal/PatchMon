@@ -81,6 +81,49 @@ services:
       start_period: 60s
     logging: *default-logging
 
+  # Daily pg_dump of the database into BACKUP_DIR on the host. Uses the database
+  # image, so pg_dump always matches the server's major version. See backup/backup.sh.
+  backup:
+    image: postgres:${POSTGRES_IMAGE_TAG}
+    restart: unless-stopped
+    # Runs as the host user that owns BACKUP_DIR, so dumps are not root-owned.
+    user: "${BACKUP_UID}:${BACKUP_GID}"
+    entrypoint: ["/usr/local/bin/patchmon-backup"]
+    command: ["loop"]
+    # tini forwards docker stop's SIGTERM so the loop exits at once.
+    init: true
+    environment:
+      PGHOST: database
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      TZ: ${BACKUP_TZ}
+      BACKUP_TIME: ${BACKUP_TIME}
+      KEEP_DAYS: ${BACKUP_KEEP_DAYS}
+    volumes:
+      - ./backup/backup.sh:/usr/local/bin/patchmon-backup:ro
+      - ${BACKUP_DIR}:/backups
+    networks:
+      - backend
+    depends_on:
+      database:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      # Unhealthy once the newest good backup is older than 26 hours.
+      test: ["CMD", "/usr/local/bin/patchmon-backup", "check"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      start_period: 10m
+    logging: *default-logging
+
   # Valkey (Redis-compatible fork) under the service name "redis", so the
   # server's REDIS_HOST/REDIS_* settings stay unchanged.
   redis:
